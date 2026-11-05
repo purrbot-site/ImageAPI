@@ -50,7 +50,9 @@ public class ImageUtil{
         this.api = api;
     }
     
-    void listContent(String path, Context ctx, long time, boolean deprecated){
+    void listContent(Context ctx){
+        String path = ctx.pathParam("path");
+        long time = System.currentTimeMillis();
         File[] files = getFiles(path, ctx, time);
         if(files.length == 0)
             return;
@@ -58,18 +60,12 @@ public class ImageUtil{
         List<String> links = Arrays.stream(files).map(this::getPath).collect(Collectors.toList());
         
         ctx.status(200);
-        if(deprecated){
-            ctx.json(new ImgLinkListResponse(links, time, String.format(
-                "This endpoint was deprecated and will be removed in the future. " +
-                "Please forward any future requests towards https://api.purrbot.site/v2/list/%s",
-                path
-            )));
-        }else{
-            ctx.json(new ImgLinkListResponse(links, time));
-        }
+        ctx.json(new ImgLinkListResponse(links, time));
     }
     
-    void getFile(String path, Context ctx, long time, boolean deprecated){
+    void getFile(Context ctx){
+        String path = ctx.pathParam("path");
+        long time = System.currentTimeMillis();
         File[] files = getFiles(path, ctx, time);
         if(files.length == 0)
             return;
@@ -77,14 +73,7 @@ public class ImageUtil{
         File selected = files[random.nextInt(files.length)];
         
         ctx.status(200);
-        if(deprecated){
-            ctx.json(new ImgLinkResponse(getPath(selected), time, String.format(
-                "This endpoint was deprecated. Please forward future requests towards https://api.purrbot.site/v2/img/%s",
-                path
-            )));
-        }else{
-            ctx.json(new ImgLinkResponse(getPath(selected), time));
-        }
+        ctx.json(new ImgLinkResponse(getPath(selected), time));
     }
     
     private File[] getFiles(String path, Context ctx, long time){

@@ -45,6 +45,8 @@ import site.purrbot.api.objects.openapi.APIParameter;
 import java.io.*;
 import java.util.*;
 
+import static io.javalin.apibuilder.ApiBuilder.*;
+
 public class ImageAPI{
     
     private final Logger logger = LoggerFactory.getLogger(ImageAPI.class);
@@ -80,113 +82,40 @@ public class ImageAPI{
         Javalin app = Javalin.create(config -> {
             config.jsonMapper(new GsonMapper(gson));
             config.requestLogger.http((ctx, ms) -> logger.info("Processed request {} in {}ms", ctx.path(), ms));
-        }).start(2000);
-        app.exception(Exception.class, (ex, ctx) -> {
-            logger.error("Exception caught", ex);
             
-            sendErrorJSON(500, "Encountered an Exception while handling request. Exception: " + ex.getMessage(), ctx, System.currentTimeMillis());
-        });
-        
-        app.get("/v2/", ctx -> {
-            fetchOpenAPIJson(ctx, System.currentTimeMillis());
-        });
-        
-        // New v2 API endpoints.
-        app.get("/v2/list/<path>", ctx -> {
-            long time = System.currentTimeMillis();
-            
-            String path = ctx.pathParam("path");
-            util.listContent(path, ctx, time, false);
-        });
-        app.get("/v2/img/<path>", ctx -> {
-            long time = System.currentTimeMillis();
-            
-            String path = ctx.pathParam("path");
-            util.getFile(path, ctx, time, false);
-        });
-        
-        app.post("/v2/owoify", ctx -> processOWOifyJSON(ctx, false))
-            .get("/v2/owoify", ctx -> {
-                long time = System.currentTimeMillis();
+            config.routes.exception(Exception.class, (ex, ctx) -> {
+                logger.error("Encountered Exception", ex);
                 
-                String text = ctx.queryParam("text");
-                boolean stutter = Boolean.parseBoolean(ctx.queryParam("stutter"));
-                boolean emoticons = Boolean.parseBoolean(ctx.queryParam("emoticons"));
-                boolean wordSubstitution = Boolean.parseBoolean(ctx.queryParam("replace-words"));
-                
-                if(text == null || text.isEmpty()){
-                    sendErrorJSON(400, "Received request does not contain a 'text' query parameter, or it was empty.", ctx, time);
-                    return;
-                }
-                
-                owoifier.owoify(new OWOifyRequest(text, stutter, emoticons, wordSubstitution), ctx, time, false);
+                sendErrorJSON(500, "Encountered an Exception while handling request. Exception: " + ex.getMessage(), ctx, System.currentTimeMillis());
             });
-        
-        app.get("/", ctx -> {
-            long time = System.currentTimeMillis();
-            fetchInfoJson(ctx, time);
-        });
-        
-        // Old /api/list/img/* Endpoints
-        app.get("/api/list/<path>", ctx -> {
-            logger.info("Handle GET request for {}", ctx.path());
-            long time = System.currentTimeMillis();
             
-            String path = ctx.pathParam("path");
-            util.listContent(path, ctx, time, true);
-        });
+            config.routes.apiBuilder(() -> {
+                get(this::fetchInfoJson);
+                
+                path("/api", () -> {
+                    get(this::sendInvalidPath);
+                    get("/*", this::sendInvalidPath);
+                    post(this::sendInvalidPath);
+                    post("/*", this::sendInvalidPath);
+                });
+                
+                path("/v2", () -> {
+                    get(this::fetchOpenAPIJson);
+                    
+                    get("/list/<path>", util::listContent);
+                    get("/img/<path>", util::getFile);
+                    get("/owoify", this::processOWOifyGET);
+                    
+                    post("/owoify", this::processOWOifyPOST);
+                });
+            });
+        }).start(2000);
         
-        // Old /api/img/* Endpoints
-        app.get("/api/img/<path>", ctx -> {
-            logger.info("Handle GET request for {}", ctx.path());
-            long time = System.currentTimeMillis();
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            logger.info("Disabling API...");
             
-            String path = ctx.pathParam("path");
-            util.getFile(path, ctx, time, true);
-        });
-        
-        // Old /api/owoify Endpoints
-        app.post("/api/owoify", ctx -> processOWOifyJSON(ctx, true)).get("/api/owoify", ctx -> {
-            logger.info("Handle GET request for {}", ctx.path());
-            long time = System.currentTimeMillis();
-            
-            String text = ctx.queryParam("text");
-            boolean stutter = Boolean.getBoolean(ctx.queryParam("stutter"));
-            boolean emoticons = Boolean.getBoolean(ctx.queryParam("emoticons"));
-            boolean wordSubstitution = Boolean.getBoolean(ctx.queryParam("replace-words"));
-            
-            if(text == null || text.isEmpty()){
-                sendErrorJSON(400, "Received request does not contain a 'text' query parameter, or it was empty.", ctx, time);
-                return;
-            }
-            
-            owoifier.owoify(new OWOifyRequest(text, stutter, emoticons, wordSubstitution), ctx, time, true);
-        });
-        
-        // Old /api/info Endpoint
-        app.get("/api/info", ctx -> {
-            logger.info("Handle GET request for {}", ctx.path());
-            long time = System.currentTimeMillis();
-            
-            fetchInfoJson(ctx, time);
-        });
-        
-        // Handle unsupported requests.
-        app.post("/api/quote", ctx -> {
-            logger.info("Unsupported POST request on /api/quote");
-            sendErrorJSON(410, "/api/quote has been removed from the API.", ctx, System.currentTimeMillis());
-        }).post("/api/status", ctx -> {
-            logger.info("Unsupported POST request on /api/status");
-            sendErrorJSON(410, "/api/status has been removed from the API.", ctx, System.currentTimeMillis());
-        }).post("/api/img/*", ctx -> {
-            logger.info("Not allowed POST request towards {}", ctx.path());
-            ctx.header("Allow", "GET");
-            sendErrorJSON(405, "POST requests towards " + ctx.path() + " are not allowed.", ctx, System.currentTimeMillis());
-        }).post("/api/list/*", ctx -> {
-            logger.info("Not allowed POST request towards {}", ctx.path());
-            ctx.header("Allow", "GET");
-            sendErrorJSON(405, "POST requests towards " + ctx.path() + " are not allowed.", ctx, System.currentTimeMillis());
-        });
+            app.stop();
+        }));
     }
     
     void sendErrorJSON(int code, String msg, Context ctx, long time){
@@ -194,6 +123,18 @@ public class ImageAPI{
         
         ctx.json(response);
         ctx.status(code);
+    }
+    
+    private void sendInvalidPath(Context ctx){
+        ErrorResponse response = new ErrorResponse(
+            getDetails(ctx),
+            "Requests on the /api endpoint have been removed from the API! Please use the https://api.purrbot.site/v2 API path now.",
+            410,
+            System.currentTimeMillis()
+        );
+        
+        ctx.json(response);
+        ctx.status(410);
     }
     
     private RequestDetails getDetails(Context ctx){
@@ -204,7 +145,8 @@ public class ImageAPI{
         );
     }
     
-    private void fetchInfoJson(Context ctx, long time){
+    private void fetchInfoJson(Context ctx){
+        long time = System.currentTimeMillis();
         if(infoJson != null){
             ctx.json(infoJson);
             ctx.status(200);
@@ -235,7 +177,8 @@ public class ImageAPI{
         }
     }
     
-    private void fetchOpenAPIJson(Context ctx, long time){
+    private void fetchOpenAPIJson(Context ctx){
+        long time = System.currentTimeMillis();
         if(openAPI != null){
             displayAPIPaths(ctx, time);
             return;
@@ -272,7 +215,24 @@ public class ImageAPI{
         displayAPIPaths(ctx, time);
     }
     
-    private void processOWOifyJSON(Context ctx, boolean deprecated){
+    private void processOWOifyGET(Context ctx){
+        long time = System.currentTimeMillis();
+        
+        String text = ctx.queryParam("text");
+        
+        if(text == null || text.isEmpty()){
+            sendErrorJSON(400, "Received request does not contain 'text' query parameter, or it was empty", ctx, time);
+            return;
+        }
+        
+        boolean stutter = Boolean.parseBoolean(ctx.queryParam("stutter"));
+        boolean emoticons = Boolean.parseBoolean(ctx.queryParam("emoticons"));
+        boolean wordSubstitution = Boolean.parseBoolean(ctx.queryParam("replace-words"));
+        
+        owoifier.owoify(new OWOifyRequest(text, stutter, emoticons, wordSubstitution), ctx, time);
+    }
+    
+    private void processOWOifyPOST(Context ctx){
         long time = System.currentTimeMillis();
         
         try{
@@ -292,7 +252,7 @@ public class ImageAPI{
                 return;
             }
             
-            owoifier.owoify(request, ctx, time, deprecated);
+            owoifier.owoify(request, ctx, time);
         }catch(JsonSyntaxException ex){
             sendErrorJSON(400, "Received invalid JSON Body: " + ex.getMessage(), ctx, time);
         }

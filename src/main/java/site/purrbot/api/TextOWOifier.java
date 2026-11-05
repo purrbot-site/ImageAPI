@@ -42,7 +42,7 @@ public class TextOWOifier{
     
     private final Random random = new Random();
     
-    public void owoify(OWOifyRequest request, Context ctx, long time, boolean deprecated){
+    public void owoify(OWOifyRequest request, Context ctx, long time){
         String[] words = request.getText().split("\\s+");
         StringBuilder builder = new StringBuilder();
         
@@ -73,16 +73,7 @@ public class TextOWOifier{
         }
         
         ctx.status(200);
-        if(deprecated){
-            ctx.json(new OWOifiedTextResponse(
-                owoified,
-                time,
-                "This endpoint was deprecated and will be removed in the future. " +
-                "Please forward any future requests towards https://api.purrbot.site/v2/owoify"
-            ));
-        }else{
-            ctx.json(new OWOifiedTextResponse(owoified, time));
-        }
+        ctx.json(new OWOifiedTextResponse(owoified, time));
     }
     
     private String matchCase(String original, String replacement){
