@@ -2,6 +2,10 @@
 [purr]: https://purrbot.site
 
 # PurrBot Image API
+
+> [!IMPORTANT]
+> This repository has been moved to [Codeberg](https://codeberg.org/purrbot-site/PurrBotAPI).
+
 This API was created to provide random images.  
 The reason behind this and not to just use any existing api (e.g. nekos.life) was to have more controll over the shown images.
 
